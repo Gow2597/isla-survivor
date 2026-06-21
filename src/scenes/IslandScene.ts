@@ -74,6 +74,11 @@ export class IslandScene extends Phaser.Scene {
 
   private survivorSprite!: Phaser.GameObjects.Sprite;
   private patrolTarget: { x: number; y: number } = { x: 0, y: 0 };
+  // Nodos de trabajo (decoración) por tarea, para que el personaje "trabaje".
+  private workNodes: { x: number; y: number; taskId: string }[] = [];
+  private survivorState: "walking" | "working" = "walking";
+  private workUntil = 0; // timestamp epoch ms hasta el que sigue trabajando
+  private currentNode: { x: number; y: number; taskId: string } | null = null;
 
   // --- Parámetros isométricos ---
   private static readonly TILE_W = 32; // ancho del diamante en pantalla
@@ -95,6 +100,14 @@ export class IslandScene extends Phaser.Scene {
     { key: "objRoca", targetH: 26, weight: 0.15 },
   ];
   private decoTypes: { key: string; scale: number; weight: number }[] = [];
+
+  // Qué tarea representa cada objeto del mundo (para que el personaje "trabaje").
+  private static readonly NODE_TASK: Record<string, string> = {
+    objArbol: "recolectar_madera",
+    objPalma: "recolectar_madera",
+    objRoca: "recolectar_piedra",
+    objBayas: "recolectar_fibra",
+  };
 
   // Iconos (icons.png) para el HUD
   private static readonly ICON: Record<string, number> = {
@@ -128,6 +141,7 @@ export class IslandScene extends Phaser.Scene {
     this.load.image("surIdle", "assets/sprites/survivor_idle.png");
     this.load.image("surFront", "assets/sprites/survivor_front.png");
     this.load.image("surSide", "assets/sprites/survivor_side.png");
+    this.load.image("surChop", "assets/sprites/survivor_chop.png");
   }
 
   // Corta una tira horizontal en frames de wxh (índices 0..n).
@@ -196,6 +210,9 @@ export class IslandScene extends Phaser.Scene {
     this.createTaskList();
     this.createBuildingButtons();
 
+    // Juice: popup "+N" cuando una tarea produce (no se dispara en offline).
+    this.tasks.onComplete = (_taskId, produced) => this.onTaskComplete(produced);
+
     this.time.addEvent({ delay: 10000, loop: true, callback: () => this.saveGame() });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") this.saveGame();
@@ -208,7 +225,7 @@ export class IslandScene extends Phaser.Scene {
     this.refreshResourceBar();
     this.refreshTaskList(now);
     this.refreshBuildingButtons();
-    this.updateSurvivorPatrol();
+    this.updateSurvivorPatrol(now);
   }
 
   // -------------------------------------------------------------- Ruido determinista
@@ -348,6 +365,8 @@ export class IslandScene extends Phaser.Scene {
                 .setOrigin(0.5, 1.0)
                 .setScale(t.scale * jitter)
                 .setDepth(1000 + col + row);
+              const taskId = IslandScene.NODE_TASK[t.key];
+              if (taskId) this.workNodes.push({ x, y, taskId });
             }
           } else if (frame === ISO_T.sand && rng.frac() < 0.04) {
             // alguna roca dispersa en la playa
@@ -356,6 +375,7 @@ export class IslandScene extends Phaser.Scene {
               .setOrigin(0.5, 1.0)
               .setScale(this.decoTypes.find((d) => d.key === "objRoca")?.scale ?? 0.14)
               .setDepth(1000 + col + row);
+            this.workNodes.push({ x, y, taskId: "recolectar_piedra" });
           }
         }
       }
@@ -391,6 +411,7 @@ export class IslandScene extends Phaser.Scene {
     this.sliceStrip("surIdle", meta.cellW, meta.cellH);
     this.sliceStrip("surFront", meta.cellW, meta.cellH);
     this.sliceStrip("surSide", meta.cellW, meta.cellH);
+    this.sliceStrip("surChop", meta.cellW, meta.cellH);
 
     const make = (key: string, sheet: string, count: number, fps: number) =>
       this.anims.create({
@@ -402,39 +423,69 @@ export class IslandScene extends Phaser.Scene {
     make("walk-front", "surFront", meta.anims.front, 10);
     make("walk-side", "surSide", meta.anims.side, 10);
     make("idle", "surIdle", meta.anims.idle, 4);
+    make("chop", "surChop", meta.anims.chop, 8);
   }
 
-  private updateSurvivorPatrol(): void {
-    const speed = 1.0;
-    const dx = this.patrolTarget.x - this.survivorSprite.x;
-    const dy = this.patrolTarget.y - this.survivorSprite.y;
-    const dist = Math.sqrt(dx * dx + dy * dy);
+  private updateSurvivorPatrol(now: number): void {
+    const s = this.survivorSprite;
 
-    if (dist < 2) {
-      this.pickNewPatrolTarget();
+    // --- Trabajando: se queda en el nodo reproduciendo el chop ---
+    if (this.survivorState === "working") {
+      if (now >= this.workUntil) {
+        this.survivorState = "walking";
+        this.pickNewPatrolTarget();
+      }
       return;
     }
 
-    // No hay animación de espalda: el movimiento vertical usa la vista de frente
-    // y el horizontal la vista de lado (espejada según el sentido).
-    if (Math.abs(dx) >= Math.abs(dy)) {
-      this.survivorSprite.play("walk-side", true);
-      this.survivorSprite.setFlipX(dx > 0); // el arte de lado mira a la izquierda
-    } else {
-      this.survivorSprite.play("walk-front", true);
-      this.survivorSprite.setFlipX(false);
+    // --- Caminando hacia el objetivo ---
+    const speed = 1.0;
+    const dx = this.patrolTarget.x - s.x;
+    const dy = this.patrolTarget.y - s.y;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+
+    if (dist < 3) {
+      if (this.currentNode) {
+        // Llegó a un nodo: trabaja (chop) un rato
+        this.survivorState = "working";
+        this.workUntil = now + 2500;
+        s.play("chop", true);
+        s.setFlipX(this.currentNode.x > s.x);
+        s.setDepth(1000 + (s.y - this.isoOriginY) / (IslandScene.TILE_H / 2));
+        this.spawnChips(s.x, s.y - 18);
+      } else {
+        this.pickNewPatrolTarget();
+      }
+      return;
     }
 
-    this.survivorSprite.x += (dx / dist) * speed;
-    this.survivorSprite.y += (dy / dist) * speed;
+    // No hay animación de espalda: vertical usa vista de frente, horizontal de lado.
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      s.play("walk-side", true);
+      s.setFlipX(dx > 0); // el arte de lado mira a la izquierda
+    } else {
+      s.play("walk-front", true);
+      s.setFlipX(false);
+    }
 
-    // Profundidad iso: (col+row) equivale a (y - originY) / halfH
-    this.survivorSprite.setDepth(
-      1000 + (this.survivorSprite.y - this.isoOriginY) / (IslandScene.TILE_H / 2)
-    );
+    s.x += (dx / dist) * speed;
+    s.y += (dy / dist) * speed;
+    s.setDepth(1000 + (s.y - this.isoOriginY) / (IslandScene.TILE_H / 2));
   }
 
+  // Elige un nuevo destino: preferentemente un nodo de trabajo cuya tarea esté
+  // desbloqueada; si no hay, deambula a un punto de tierra al azar.
   private pickNewPatrolTarget(): void {
+    const available = this.workNodes.filter(
+      (n) => this.tasks.getTask(n.taskId)?.unlocked
+    );
+    if (available.length > 0) {
+      const n = available[Phaser.Math.Between(0, available.length - 1)];
+      this.currentNode = n;
+      this.patrolTarget = { x: n.x, y: n.y };
+      return;
+    }
+    this.currentNode = null;
     if (this.landPoints.length === 0) {
       this.patrolTarget = { x: this.scale.width / 2, y: this.scale.height / 2 };
       return;
@@ -458,6 +509,56 @@ export class IslandScene extends Phaser.Scene {
       }
     }
     return best;
+  }
+
+  // ------------------------------------------------------------------ Juice
+  private static readonly POPUP_DEPTH = 50000;
+
+  // Popup "+N [icono]" flotante en la posición del sobreviviente al producir.
+  private onTaskComplete(produced: Partial<Record<ResourceType, number>>): void {
+    const entry = Object.entries(produced).find(([, n]) => (n ?? 0) > 0);
+    if (!entry || !this.survivorSprite) return;
+    const [res, amt] = entry;
+    const frame = IslandScene.ICON[res];
+    if (frame === undefined) return;
+    this.spawnPopup(this.survivorSprite.x, this.survivorSprite.y - 46, frame, amt as number);
+  }
+
+  private spawnPopup(x: number, y: number, iconFrame: number, amount: number): void {
+    const d = IslandScene.POPUP_DEPTH;
+    const icon = this.add.image(x - 9, y, "icons", iconFrame).setOrigin(0.5).setDepth(d);
+    const txt = this.add
+      .text(x + 4, y, `+${amount}`, { fontSize: "13px", color: "#fffbe0" })
+      .setOrigin(0, 0.5)
+      .setStroke("#1a1008", 3)
+      .setDepth(d);
+    this.tweens.add({
+      targets: [icon, txt],
+      y: y - 28,
+      alpha: 0,
+      duration: 850,
+      ease: "Cubic.out",
+      onComplete: () => {
+        icon.destroy();
+        txt.destroy();
+      },
+    });
+  }
+
+  // Pequeño estallido de astillas (madera) al trabajar.
+  private spawnChips(x: number, y: number): void {
+    for (let i = 0; i < 4; i++) {
+      const chip = this.add.rectangle(x, y, 3, 3, 0xc9a36a).setDepth(IslandScene.POPUP_DEPTH);
+      this.tweens.add({
+        targets: chip,
+        x: x + Phaser.Math.Between(-14, 14),
+        y: y + Phaser.Math.Between(-16, -2),
+        alpha: 0,
+        duration: Phaser.Math.Between(380, 620),
+        ease: "Quad.out",
+        onComplete: () => chip.destroy(),
+      });
+    }
   }
 
   // ------------------------------------------------------------- Helpers de panel
@@ -613,7 +714,24 @@ export class IslandScene extends Phaser.Scene {
 
       bg.on("pointerdown", () => {
         const ok = this.tryBuild(b.id);
-        if (!ok) {
+        if (ok) {
+          // destello verde + popup "¡Listo!" sobre el botón (fijo al HUD)
+          bg.setTint(0x9cf08a);
+          this.time.delayedCall(160, () => bg.clearTint());
+          const popup = this.add
+            .text(x + btnW / 2, y + btnH / 2, "¡Listo!", { fontSize: "12px", color: "#eafbe6" })
+            .setOrigin(0.5)
+            .setStroke("#0a2a0a", 4)
+            .setScrollFactor(0)
+            .setDepth(IslandScene.HUD_DEPTH + 5);
+          this.tweens.add({
+            targets: popup,
+            y: y - 6,
+            alpha: 0,
+            duration: 700,
+            onComplete: () => popup.destroy(),
+          });
+        } else {
           bg.setTint(0xd06060); // flash rojo
           this.time.delayedCall(180, () => {
             if (!b.built) bg.clearTint();

@@ -35,6 +35,10 @@ export class TaskSystem {
   private tasks: Map<string, TaskRuntime> = new Map();
   private resources: ResourceBank;
 
+  // Aviso opcional cuando una tarea completa un ciclo (para HUD/juice). No
+  // afecta la lógica idle; la escena lo usa para popups "+N" y feedback.
+  onComplete?: (taskId: string, produced: Partial<Record<ResourceType, number>>) => void;
+
   constructor(resources: ResourceBank, definitions: TaskDefinition[]) {
     this.resources = resources;
     definitions.forEach((def) => {
@@ -110,9 +114,13 @@ export class TaskSystem {
 
     if (task.input) this.resources.spendAll(task.input);
 
+    const produced: Partial<Record<ResourceType, number>> = {};
     Object.entries(task.output).forEach(([type, qty]) => {
-      this.resources.add(type as ResourceType, Math.round((qty ?? 0) * task.yieldMul));
+      const amount = Math.round((qty ?? 0) * task.yieldMul);
+      this.resources.add(type as ResourceType, amount);
+      produced[type as ResourceType] = amount;
     });
+    this.onComplete?.(task.id, produced);
 
     // Vuelve a arrancar el ciclo automáticamente (loop infinito de supervivencia)
     task.state = "idle";

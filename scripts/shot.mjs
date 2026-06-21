@@ -21,8 +21,9 @@ page.on("console", (m) => logs.push(`[${m.type()}] ${m.text()}`));
 page.on("pageerror", (e) => logs.push(`[pageerror] ${e.message}`));
 
 const URL = process.argv[2] || "http://localhost:5173/";
+const WAIT = Number(process.argv[3] || 2500);
 await page.goto(URL, { waitUntil: "networkidle" });
-await page.waitForTimeout(2500);
+await page.waitForTimeout(WAIT);
 await page.screenshot({ path: "public/assets/_shot.png" });
 
 // Diagnóstico desde el propio navegador

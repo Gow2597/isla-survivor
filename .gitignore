@@ -1,0 +1,24 @@
+# Dependencias
+node_modules/
+
+# Build / cache
+dist/
+.vite/
+
+# Vercel
+.vercel
+
+# Arte de referencia (láminas Gemini + recortes) — no necesario para correr/deployar
+assets/referencia/
+
+# Capturas temporales del script de verificación (scripts/shot.mjs)
+public/assets/_*
+
+# Capacitor nativo (se genera localmente)
+android/
+ios/
+
+# Misc
+*.local
+.DS_Store
+Thumbs.db

@@ -1,0 +1,11 @@
+{
+  "cellW": 222,
+  "cellH": 219,
+  "anims": {
+    "idle": 4,
+    "front": 6,
+    "side": 6,
+    "chop": 4,
+    "hurt": 3
+  }
+}

@@ -23,6 +23,9 @@ const TASK_DEFS: TaskDefinition[] = [
   { id: "recolectar_piedra", label: "Picar piedra", durationMs: 6000, output: { piedra: 1 }, unlocked: false },
   { id: "conseguir_comida", label: "Cazar/pescar", durationMs: 5000, output: { comida: 1 }, unlocked: false },
   { id: "tejer_cuerda", label: "Tejer cuerda", durationMs: 7000, input: { fibra: 2 }, output: { cuerda: 1 }, unlocked: false },
+  // Tier 2
+  { id: "aserrar", label: "Aserrar tablón", durationMs: 8000, input: { madera: 2 }, output: { tablon: 1 }, unlocked: false },
+  { id: "minar_cobre", label: "Minar cobre", durationMs: 9000, output: { cobre: 1 }, unlocked: false },
 ];
 
 const BUILDING_DEFS: BuildingDefinition[] = [
@@ -47,6 +50,20 @@ const BUILDING_DEFS: BuildingDefinition[] = [
   { id: "telar", label: "Telar", cost: { madera: 6, fibra: 4 }, unlocksTaskIds: ["tejer_cuerda"], built: false },
   { id: "refugio_hojas", label: "Refugio de hojas", cost: { madera: 8, fibra: 4 }, unlocksTaskIds: [], built: false },
   { id: "almacen", label: "Almacén", cost: { madera: 6, cuerda: 2 }, unlocksTaskIds: [], built: false },
+  // --- Tier 2 ---
+  { id: "banco_trabajo", label: "Banco de trabajo", cost: { madera: 8, piedra: 4, cuerda: 2 }, unlocksTaskIds: ["aserrar"], built: false },
+  { id: "mina_cobre", label: "Mina de cobre", cost: { madera: 6, piedra: 8 }, unlocksTaskIds: ["minar_cobre"], built: false },
+  {
+    id: "choza",
+    label: "Choza",
+    cost: { tablon: 6, cuerda: 3 },
+    unlocksTaskIds: [],
+    taskBoosts: [
+      { taskId: "aserrar", speedMul: 1.4 },
+      { taskId: "minar_cobre", speedMul: 1.4 },
+    ],
+    built: false,
+  },
 ];
 
 interface TaskRow {
@@ -101,20 +118,25 @@ export class IslandScene extends Phaser.Scene {
   ];
   private decoTypes: { key: string; scale: number; weight: number }[] = [];
 
-  // Qué tarea representa cada objeto del mundo (para que el personaje "trabaje").
-  private static readonly NODE_TASK: Record<string, string> = {
-    objArbol: "recolectar_madera",
-    objPalma: "recolectar_madera",
-    objRoca: "recolectar_piedra",
-    objBayas: "recolectar_fibra",
+  // Qué tareas representa cada objeto del mundo (para que el personaje "trabaje").
+  // Las rocas sirven para picar piedra y, en Tier 2, minar cobre.
+  private static readonly NODE_TASK: Record<string, string[]> = {
+    objArbol: ["recolectar_madera"],
+    objPalma: ["recolectar_madera"],
+    objRoca: ["recolectar_piedra", "minar_cobre"],
+    objBayas: ["recolectar_fibra"],
   };
 
   // Iconos (icons.png) para el HUD
   private static readonly ICON: Record<string, number> = {
     madera: 0, piedra: 1, fibra: 2, cuerda: 3, comida: 4,
     hacha_piedra: 5, pico: 6, lanza: 7, fogata: 8, refugio_hojas: 9, telar: 10, almacen: 11,
+    // Tier 2
+    tablon: 12, cobre: 13, banco_trabajo: 14, mina_cobre: 15, choza: 16,
   };
-  private static readonly RESOURCE_ORDER: ResourceType[] = ["madera", "fibra", "piedra", "comida", "cuerda"];
+  private static readonly RESOURCE_ORDER: ResourceType[] = [
+    "madera", "fibra", "piedra", "comida", "cuerda", "tablon", "cobre",
+  ];
 
   private isoOriginX = 0;
   private isoOriginY = 0;
@@ -365,8 +387,8 @@ export class IslandScene extends Phaser.Scene {
                 .setOrigin(0.5, 1.0)
                 .setScale(t.scale * jitter)
                 .setDepth(1000 + col + row);
-              const taskId = IslandScene.NODE_TASK[t.key];
-              if (taskId) this.workNodes.push({ x, y, taskId });
+              const taskIds = IslandScene.NODE_TASK[t.key];
+              if (taskIds) taskIds.forEach((taskId) => this.workNodes.push({ x, y, taskId }));
             }
           } else if (frame === ISO_T.sand && rng.frac() < 0.04) {
             // alguna roca dispersa en la playa
@@ -376,6 +398,7 @@ export class IslandScene extends Phaser.Scene {
               .setScale(this.decoTypes.find((d) => d.key === "objRoca")?.scale ?? 0.14)
               .setDepth(1000 + col + row);
             this.workNodes.push({ x, y, taskId: "recolectar_piedra" });
+            this.workNodes.push({ x, y, taskId: "minar_cobre" });
           }
         }
       }
@@ -591,15 +614,15 @@ export class IslandScene extends Phaser.Scene {
     const order = IslandScene.RESOURCE_ORDER;
     const slot = width / order.length;
     order.forEach((res, i) => {
-      const x = i * slot + 8;
+      const x = i * slot + 4;
       this.add
         .image(x, h / 2, "icons", IslandScene.ICON[res])
         .setOrigin(0, 0.5)
-        .setScale(1.1)
+        .setScale(0.95)
         .setScrollFactor(0)
         .setDepth(IslandScene.HUD_DEPTH + 1);
       const text = this.add
-        .text(x + 20, h / 2, "0", { fontSize: "13px", color: "#ffffff" })
+        .text(x + 16, h / 2, "0", { fontSize: "11px", color: "#ffffff" })
         .setOrigin(0, 0.5)
         .setStroke("#1a1008", 3)
         .setScrollFactor(0)
@@ -615,28 +638,28 @@ export class IslandScene extends Phaser.Scene {
 
   // ---------------------------------------------------------------- HUD: tareas
   private createTaskList(): void {
-    const rowH = 22;
-    const barX = 150;
-    const barW = this.scale.width - barX - 16;
-    const barH = 11;
+    const rowH = 19;
+    const barX = 148;
+    const barW = this.scale.width - barX - 14;
+    const barH = 9;
     const D = IslandScene.HUD_DEPTH;
     const count = this.tasks.getAllTasks().length;
 
     const panelX = 6;
     const panelY = 34;
     const panelW = this.scale.width - 12;
-    const panelH = count * rowH + 14;
+    const panelH = count * rowH + 12;
     this.woodPanel(panelX, panelY, panelW, panelH);
     this.hudBorder(panelX, panelY, panelW, panelH);
 
-    const startY = panelY + 14;
+    const startY = panelY + 13;
     this.tasks.getAllTasks().forEach((t, i) => {
       const y = startY + i * rowH;
       const outRes = Object.keys(t.output)[0] as ResourceType;
 
-      const icon = this.add.image(14, y, "icons", IslandScene.ICON[outRes]).setOrigin(0, 0.5).setScrollFactor(0).setDepth(D + 1);
+      const icon = this.add.image(12, y, "icons", IslandScene.ICON[outRes]).setOrigin(0, 0.5).setScale(0.9).setScrollFactor(0).setDepth(D + 1);
       const label = this.add
-        .text(34, y, t.label, { fontSize: "12px", color: "#fdf6e3" })
+        .text(30, y, t.label, { fontSize: "11px", color: "#fdf6e3" })
         .setOrigin(0, 0.5)
         .setStroke("#1a1008", 3)
         .setScrollFactor(0)
@@ -676,19 +699,19 @@ export class IslandScene extends Phaser.Scene {
   // ------------------------------------------------------------ HUD: construcción
   private createBuildingButtons(): void {
     const cols = 2;
-    const gapX = 8;
-    const gapY = 6;
-    const btnW = (this.scale.width - 14 - gapX * (cols - 1)) / cols;
-    const btnH = 36;
+    const gapX = 6;
+    const gapY = 4;
+    const btnW = (this.scale.width - 12 - gapX * (cols - 1)) / cols;
+    const btnH = 30;
     const list = this.buildings.getAll();
     const rows = Math.ceil(list.length / cols);
-    const startY = this.scale.height - rows * (btnH + gapY) - 6;
+    const startY = this.scale.height - rows * (btnH + gapY) - 4;
     const D = IslandScene.HUD_DEPTH;
 
     list.forEach((b, i) => {
       const col = i % cols;
       const rowI = Math.floor(i / cols);
-      const x = 7 + col * (btnW + gapX);
+      const x = 6 + col * (btnW + gapX);
       const y = startY + rowI * (btnH + gapY);
 
       const bg = this.add
@@ -699,16 +722,16 @@ export class IslandScene extends Phaser.Scene {
         .setDepth(D);
       this.hudBorder(x, y, btnW, btnH);
 
-      this.add.image(x + 8, y + btnH / 2, "icons", IslandScene.ICON[b.id]).setOrigin(0, 0.5).setScale(1.2).setScrollFactor(0).setDepth(D + 1);
+      this.add.image(x + 6, y + btnH / 2, "icons", IslandScene.ICON[b.id]).setOrigin(0, 0.5).setScale(1.0).setScrollFactor(0).setDepth(D + 1);
 
       const name = this.add
-        .text(x + 30, y + 6, b.label, { fontSize: "11px", color: "#fdf6e3" })
+        .text(x + 24, y + 4, b.label, { fontSize: "10px", color: "#fdf6e3" })
         .setStroke("#1a1008", 3)
         .setScrollFactor(0)
         .setDepth(D + 1);
       const cost = this.add
-        .text(x + 30, y + 20, this.costToString(b.cost), { fontSize: "9px", color: "#e9dcc0" })
-        .setStroke("#1a1008", 3)
+        .text(x + 24, y + 17, this.costToString(b.cost), { fontSize: "8px", color: "#e9dcc0" })
+        .setStroke("#1a1008", 2)
         .setScrollFactor(0)
         .setDepth(D + 1);
 

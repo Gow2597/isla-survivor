@@ -7,7 +7,9 @@ export type ResourceType =
   | "piedra"
   | "comida"
   | "fibra"
-  | "cuerda";
+  | "cuerda"
+  | "tablon"
+  | "cobre";
 
 export class ResourceBank {
   private amounts: Record<ResourceType, number> = {
@@ -16,6 +18,8 @@ export class ResourceBank {
     comida: 0,
     fibra: 0,
     cuerda: 0,
+    tablon: 0,
+    cobre: 0,
   };
 
   get(type: ResourceType): number {

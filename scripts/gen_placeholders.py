@@ -362,10 +362,70 @@ def ic_almacen(d, ox):
     d.line([ox + 3, 5, ox + 13, 5], fill=(196, 160, 110, 255))
 
 
+def ic_tablon(d, ox):
+    # tablones refinados apilados (más claros que la madera bruta)
+    light = (196, 158, 104, 255)
+    light_d = (164, 128, 80, 255)
+    outline = (96, 66, 38, 255)
+    d.rectangle([ox + 2, 5, ox + 13, 7], fill=light, outline=outline)
+    d.rectangle([ox + 2, 8, ox + 13, 10], fill=light_d, outline=outline)
+    d.rectangle([ox + 2, 11, ox + 13, 13], fill=light, outline=outline)
+
+
+def ic_cobre(d, ox):
+    # pepita/mineral de cobre (naranja con veta)
+    cu = (210, 120, 60, 255)
+    cu_h = (244, 168, 104, 255)
+    cu_d = (158, 84, 42, 255)
+    outline = (96, 50, 26, 255)
+    d.polygon([(ox + 4, 11), (ox + 6, 5), (ox + 11, 6), (ox + 12, 12)], fill=cu, outline=outline)
+    d.polygon([(ox + 9, 6), (ox + 12, 12), (ox + 10, 12)], fill=cu_d)
+    d.line([ox + 6, 8, ox + 9, 9], fill=cu_h)
+
+
+def ic_banco_trabajo(d, ox):
+    wood = (150, 104, 58, 255)
+    wood_d = (112, 76, 42, 255)
+    metal = (170, 172, 180, 255)
+    outline = (78, 52, 28, 255)
+    d.rectangle([ox + 2, 6, ox + 14, 8], fill=wood, outline=outline)  # tablero
+    d.rectangle([ox + 3, 8, ox + 4, 14], fill=wood_d)  # patas
+    d.rectangle([ox + 12, 8, ox + 13, 14], fill=wood_d)
+    d.rectangle([ox + 6, 3, ox + 7, 6], fill=metal)  # herramienta
+    d.polygon([(ox + 9, 3), (ox + 12, 4), (ox + 10, 6)], fill=metal)
+
+
+def ic_mina_cobre(d, ox):
+    rock = (132, 132, 140, 255)
+    rock_d = (98, 98, 108, 255)
+    cu = (214, 124, 64, 255)
+    handle = (146, 100, 56, 255)
+    metal = (180, 182, 190, 255)
+    outline = (70, 70, 80, 255)
+    d.ellipse([ox + 2, 7, ox + 13, 15], fill=rock, outline=outline)
+    d.ellipse([ox + 8, 10, ox + 12, 14], fill=rock_d)
+    d.ellipse([ox + 4, 9, ox + 6, 11], fill=cu)  # veta de cobre
+    d.line([ox + 9, 2, ox + 6, 7], fill=handle, width=2)  # pico
+    d.line([ox + 5, 2, ox + 11, 4], fill=metal, width=2)
+
+
+def ic_choza(d, ox):
+    wall = (158, 120, 74, 255)
+    wall_d = (124, 92, 56, 255)
+    roof = (96, 150, 78, 255)
+    roof_d = (70, 120, 58, 255)
+    outline = (60, 44, 26, 255)
+    d.rectangle([ox + 4, 8, ox + 12, 14], fill=wall, outline=outline)  # pared
+    d.rectangle([ox + 7, 10, ox + 9, 14], fill=wall_d)  # puerta
+    d.polygon([(ox + 2, 8), (ox + 8, 2), (ox + 14, 8)], fill=roof, outline=outline)  # techo
+    d.polygon([(ox + 8, 2), (ox + 14, 8), (ox + 8, 8)], fill=roof_d)
+
+
 ICON_DRAWERS = [
     ic_madera, ic_piedra, ic_fibra, ic_cuerda, ic_comida,
     ic_hacha, ic_pico, ic_lanza,
     ic_fogata, ic_refugio, ic_telar, ic_almacen,
+    ic_tablon, ic_cobre, ic_banco_trabajo, ic_mina_cobre, ic_choza,
 ]
 
 icons = Image.new("RGBA", (TILE * len(ICON_DRAWERS), TILE), (0, 0, 0, 0))
